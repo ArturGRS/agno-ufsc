@@ -25,9 +25,9 @@ services:
   agent-ui:
     build:
       context: ./agent-ui
-      args:
-        AGENT_OS_URL: https://${DOMAIN:?defina DOMAIN no .env}/agno
-        NEXT_PUBLIC_OS_SECURITY_KEY: ${OS_SECURITY_KEY:-}
+    environment:
+      AGENT_OS_URL: https://${DOMAIN:?defina DOMAIN no .env}/agno
+      OS_SECURITY_KEY: ${OS_SECURITY_KEY:-}
     expose:
       - "3000"
     depends_on:

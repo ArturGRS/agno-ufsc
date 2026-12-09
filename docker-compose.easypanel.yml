@@ -37,8 +37,9 @@ services:
   agent-ui:
     build:
       context: agno-os/agent-ui
-      args:
-        AGENT_OS_URL: https://${DOMAIN:?defina DOMAIN (o domínio da UI no Easypanel)}/agno
+    environment:
+      AGENT_OS_URL: https://${DOMAIN:?defina DOMAIN (o domínio da UI no Easypanel)}/agno
+      OS_SECURITY_KEY: ${OS_SECURITY_KEY:-}
     expose:
       - "3000"
     depends_on:
