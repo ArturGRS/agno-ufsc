@@ -1,0 +1,23 @@
+# Segredos: senha do banco, chaves de IA, login
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Logs e dados locais
+logs/
+*.log
+*.db
+*.sqlite
+
+# Editores / SO
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

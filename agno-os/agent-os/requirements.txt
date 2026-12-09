@@ -1,0 +1,12 @@
+# AgentOS. A Agent UI (branch main) é compatível com o Agno 2.x — por isso a trava < 3.
+agno[os]>=2.9,<3
+fastapi
+uvicorn[standard]
+sqlalchemy
+python-multipart
+pyyaml
+# Cliente MCP usado pelo MCPTools do Agno 2.x (o servidor Protheus roda em outro venv, com mcp 2.x)
+mcp>=1.13,<2
+# Provedores de modelo
+anthropic
+openai

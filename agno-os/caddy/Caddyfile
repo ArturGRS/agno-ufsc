@@ -1,0 +1,27 @@
+# Porta de entrada única: HTTPS automático (Let's Encrypt) + login.
+#   https://DOMINIO/        -> Agent UI
+#   https://DOMINIO/agno/*  -> AgentOS (a UI chama aqui, mesmo domínio: sem CORS, mesmo login)
+{$DOMAIN} {
+	encode zstd gzip
+
+	basic_auth {
+		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+	}
+
+	handle_path /agno/* {
+		reverse_proxy agent-os:7777 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		reverse_proxy agent-ui:3000
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+}

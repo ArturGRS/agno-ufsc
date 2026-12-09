@@ -1,0 +1,59 @@
+# Protheus + Agno na VPS: AgentOS (API do agente) + Agent UI (tela), atrás do Caddy (HTTPS + login).
+# Subir:  docker compose up -d --build      (dentro da pasta agno-os, com o .env preenchido)
+name: protheus-agno
+
+services:
+  agent-os:
+    build:
+      context: ..                          # raiz do repositório: precisa copiar o protheus-mcp
+      dockerfile: agno-os/agent-os/Dockerfile
+    env_file:
+      - path: ../protheus-mcp/.env         # só no modo local (stdio): credenciais do banco
+        required: false
+      - path: .env                         # modelo de IA, chaves, modo MCP
+        required: true
+    environment:
+      ODBC_DRIVER: ODBC Driver 18 for SQL Server   # o driver instalado na imagem
+      PASTA_LOGS: /data/logs
+      AGNO_DB_FILE: /data/agno.db
+    volumes:
+      - agno-data:/data                    # histórico de conversas e logs do MCP
+    expose:
+      - "7777"                             # só na rede interna do Docker; acesso público via Caddy
+    restart: unless-stopped
+
+  agent-ui:
+    build:
+      context: ./agent-ui
+      args:
+        AGENT_OS_URL: https://${DOMAIN:?defina DOMAIN no .env}/agno
+        NEXT_PUBLIC_OS_SECURITY_KEY: ${OS_SECURITY_KEY:-}
+    expose:
+      - "3000"
+    depends_on:
+      - agent-os
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?defina DOMAIN no .env}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?defina BASIC_AUTH_USER no .env}
+      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?defina BASIC_AUTH_HASH no .env}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - agent-os
+      - agent-ui
+    restart: unless-stopped
+
+volumes:
+  agno-data:
+  caddy-data:
+  caddy-config:
