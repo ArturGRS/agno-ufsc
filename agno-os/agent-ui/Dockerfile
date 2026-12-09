@@ -20,7 +20,7 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app
 COPY --from=build --chown=node:node /src /app
 COPY --chown=node:node entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+RUN chmod +x /entrypoint.sh && chown node:node /app
 USER node
 EXPOSE 3000
 ENTRYPOINT ["/entrypoint.sh"]
