@@ -118,3 +118,21 @@ agent_os = AgentOS(
     telemetry=False,
 )
 app = agent_os.get_app()
+
+# Publicado sob um caminho (ex.: https://dominio/agno)? Aceita a URL com ou sem o prefixo,
+# seja o proxy (Easypanel/Traefik, Caddy) quem corta o prefixo ou não.
+_PREFIXO = os.getenv("PREFIXO_URL", "").strip().rstrip("/")
+if _PREFIXO:
+    _app_agno = app
+    _prefixo_bytes = _PREFIXO.encode()
+
+    async def app(scope, receive, send):  # noqa: F811 - envolve o app do AgentOS
+        if scope["type"] in ("http", "websocket"):
+            caminho = scope.get("path", "")
+            if caminho == _PREFIXO or caminho.startswith(_PREFIXO + "/"):
+                scope = dict(scope)
+                scope["path"] = caminho[len(_PREFIXO):] or "/"
+                bruto = scope.get("raw_path")
+                if bruto and bruto.startswith(_prefixo_bytes):
+                    scope["raw_path"] = bruto[len(_prefixo_bytes):] or b"/"
+        await _app_agno(scope, receive, send)

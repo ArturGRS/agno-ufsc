@@ -1,0 +1,64 @@
+# Deploy no EASYPANEL (serviço do tipo Compose). Fonte Git: Caminho de build "/" e
+# arquivo "docker-compose.easypanel.yml". HTTPS, domínio e login ficam no painel (Traefik),
+# por isso não há Caddy aqui. Para VPS sem painel, use agno-os/docker-compose.yml.
+#
+# Domínios no Easypanel (mesmo host nos dois, para a UI e a API ficarem na mesma origem):
+#   DOMINIO  caminho /agno  -> serviço agent-os, porta 7777
+#   DOMINIO  caminho /      -> serviço agent-ui, porta 3000
+# Segurança > Basic Auth: liga o login para os dois.
+# Variáveis: aba Environment (com "Create .env file"), ver agno-os/README.md.
+
+services:
+  agent-os:
+    build:
+      context: .
+      dockerfile: agno-os/agent-os/Dockerfile
+    environment:
+      MODEL_PROVIDER: ${MODEL_PROVIDER:-openai}
+      MODEL_ID: ${MODEL_ID:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      XAI_API_KEY: ${XAI_API_KEY:-}
+      MCP_URL: ${MCP_URL:-http://ponte:8765/mcp}
+      MCP_TOKEN: ${MCP_TOKEN:?defina MCP_TOKEN (o mesmo do PC-ponte)}
+      MCP_TIMEOUT_SEG: ${MCP_TIMEOUT_SEG:-120}
+      UI_ORIGINS: ${UI_ORIGINS:-}
+      PREFIXO_URL: /agno
+      PASTA_LOGS: /data/logs
+      AGNO_DB_FILE: /data/agno.db
+    volumes:
+      - agno-data:/data
+    expose:
+      - "7777"
+    depends_on:
+      - ponte
+    restart: unless-stopped
+
+  agent-ui:
+    build:
+      context: agno-os/agent-ui
+      args:
+        AGENT_OS_URL: https://${DOMAIN:?defina DOMAIN (o domínio da UI no Easypanel)}/agno
+    expose:
+      - "3000"
+    depends_on:
+      - agent-os
+    restart: unless-stopped
+
+  ponte:
+    # Recebe o túnel SSH do PC da empresa; o agent-os chama http://ponte:8765/mcp
+    build:
+      context: agno-os/ponte
+    environment:
+      PONTE_CHAVE_PUBLICA: ${PONTE_CHAVE_PUBLICA:?defina PONTE_CHAVE_PUBLICA (ponte_ed25519.pub do PC)}
+    ports:
+      - "2222:2222"     # SSH (não é HTTP, por isso porta publicada). Só aceita a chave do PC-ponte.
+    expose:
+      - "8765"
+    volumes:
+      - ponte-keys:/keys
+    restart: unless-stopped
+
+volumes:
+  agno-data:
+  ponte-keys:

@@ -31,6 +31,26 @@ No `.env`: `MCP_URL=http://ponte:8765/mcp`, `MCP_TOKEN` e `PONTE_CHAVE_PUBLICA`.
 Alternativa: `MCP_URL` vazio; o container roda o `protheus-mcp` e conecta direto no banco. Exige VPN
 da VPS para a rede da empresa e o arquivo `../protheus-mcp/.env` **na VPS** (com a senha).
 
+## Deploy no Easypanel (em vez das seções 1 a 3)
+
+Use o arquivo [../docker-compose.easypanel.yml](../docker-compose.easypanel.yml) (sem Caddy: o Easypanel já faz HTTPS e login).
+
+1. No projeto, **+ Serviço > Compose** (não "App"). Fonte **Git**:
+   - URL: `https://github.com/ArturGRS/agno-ufsc.git` (público) ou `git@github.com:ArturGRS/agno-ufsc.git`
+     (privado: "Gerar Chave SSH" e cadastrar a chave em GitHub > Settings > Deploy keys, só leitura)
+   - Ramo: `main` · Caminho de build: `/` · Arquivo Docker Compose: `docker-compose.easypanel.yml`
+2. **Environment**: cole o conteúdo do `.env.easypanel` (gerado no PC-ponte, fora do git), preencha
+   `DOMAIN` e `OPENAI_API_KEY` e marque **Create .env file**.
+3. **Domínios** (o mesmo host nos dois):
+   - `DOMINIO`, caminho `/agno` → serviço `agent-os`, porta `7777`
+   - `DOMINIO`, caminho `/` → serviço `agent-ui`, porta `3000`
+4. **Segurança > Basic Auth**: crie o usuário e a senha da tela.
+5. **Deploy**. O aviso de compatibilidade sobre `ports` (2222 da ponte) é esperado: é a porta SSH do túnel.
+   Libere a 2222 no firewall da VPS/provedor.
+6. Teste: `https://DOMINIO/agno/health` deve responder; a UI abre em `https://DOMINIO`.
+
+Mudou o `DOMAIN`? Faça deploy de novo: a UI embute o endereço no build.
+
 ## 1. Preparar a VPS (Ubuntu/Debian)
 
 ```bash
