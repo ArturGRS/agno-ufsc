@@ -4,7 +4,8 @@
 |---|---|
 | `agent-os` | AgentOS do Agno 2.x com o agente **Consulta Protheus** (API, porta interna 7777) |
 | `agent-ui` | [Agent UI](https://github.com/agno-agi/agent-ui), a tela de chat open source do Agno (porta interna 3000) |
-| `caddy` | Única porta pública: HTTPS automático + login. `/` → UI, `/agno/*` → AgentOS |
+| `caddy` | Porta pública da tela: HTTPS automático + login. `/` → UI, `/agno/*` → AgentOS |
+| `ponte` | Recebe o túnel SSH do PC da empresa (porta 2222) e expõe o protheus-mcp como `ponte:8765` |
 
 ```
 Navegador ──HTTPS + login──► caddy ──► agent-ui
@@ -21,17 +22,14 @@ Não existe ferramenta de escrita.
 ## 0. O ponto principal: a VPS precisa chegar ao Protheus
 
 O SQL Server (192.168.7.10) está na rede interna da empresa; uma VPS na internet não o enxerga.
-Escolha **um** modo (variável `MCP_URL` no `.env`):
 
-**A) MCP remoto (recomendado).** O `protheus-mcp` roda **na empresa** em modo HTTP
-(`server.py --http`, ver README dele, seção 5) e é publicado com HTTPS, por exemplo com
-Cloudflare Tunnel (sem abrir portas no firewall). Na VPS: `MCP_URL=https://mcp.seudominio/mcp` e `MCP_TOKEN`
-igual ao do servidor. A senha do banco **nunca sai da empresa**; a VPS só chama as ferramentas.
-No `.env` do protheus-mcp, ponha o domínio público em `MCP_HOSTS_PERMITIDOS`.
+**Padrão: PC-ponte.** Um PC da empresa roda o `protheus-mcp` e abre um túnel SSH de saída até o
+serviço `ponte` desta VPS (porta 2222). O agente chama `http://ponte:8765/mcp`. A senha do banco
+**nunca sai da empresa**. Instalação do lado Windows: [../ponte-windows/README.md](../ponte-windows/README.md).
+No `.env`: `MCP_URL=http://ponte:8765/mcp`, `MCP_TOKEN` e `PONTE_CHAVE_PUBLICA`.
 
-**B) MCP local + VPN.** `MCP_URL` vazio; o container roda o `protheus-mcp` e conecta direto no banco.
-Exige VPN da VPS para a rede da empresa (WireGuard, Tailscale…) e o arquivo `../protheus-mcp/.env`
-**na VPS** (com a senha do login somente leitura).
+Alternativa: `MCP_URL` vazio; o container roda o `protheus-mcp` e conecta direto no banco. Exige VPN
+da VPS para a rede da empresa e o arquivo `../protheus-mcp/.env` **na VPS** (com a senha).
 
 ## 1. Preparar a VPS (Ubuntu/Debian)
 
@@ -41,7 +39,8 @@ sudo usermod -aG docker $USER && newgrp docker
 ```
 
 - DNS: registro **A** do domínio (ex.: `agente.seudominio.com.br`) para o IP da VPS.
-- Firewall da VPS: liberar **80 e 443** (o Caddy precisa da 80 para emitir o certificado). Nada mais.
+- Firewall da VPS: liberar **80 e 443** (o Caddy precisa da 80 para emitir o certificado) e **2222**
+  (túnel do PC-ponte; só aceita a chave dele). Nada mais.
 - Memória: 2 GB ou mais (o build da UI usa Node).
 
 ## 2. Baixar e configurar
@@ -114,7 +113,8 @@ certificado próprio (o navegador avisa; aceite) e a UI abre em `https://localho
 | UI com endpoint vermelho/offline | agent-os caiu (`docker compose logs agent-os`) ou endpoint diferente de `https://DOMINIO/agno` (sem barra no final) |
 | Login pedido em loop | hash do `BASIC_AUTH_HASH` sem aspas simples no `.env` (o `$` foi interpretado) |
 | Certificado não sai | DNS ainda não aponta para a VPS ou porta 80 fechada |
-| Ferramentas não aparecem / erro de MCP | modo A: `MCP_URL`/`MCP_TOKEN` errados ou servidor da empresa fora; modo B: falta `../protheus-mcp/.env` |
-| "Falha ao conectar no banco" (modo B) | VPN fora ou sem rota para 192.168.7.10:1433 |
+| Ferramentas não aparecem / erro de MCP | PC-ponte desligado ou túnel fora (`docker compose logs ponte`), ou `MCP_TOKEN` diferente do PC |
+| agent-os reiniciando sem parar | ele conecta no MCP ao subir; com a ponte fora, falha e tenta de novo. Ligue a ponte |
+| "Falha ao conectar no banco" | o PC-ponte perdeu acesso a 192.168.7.10:1433 ou a senha do `.env` dele mudou |
 | Erro de autenticação do modelo | `OPENAI_API_KEY` errada ou `MODEL_PROVIDER` não bate com a chave |
 | Consulta longa dá timeout | aumente `MCP_TIMEOUT_SEG` junto com `TIMEOUT_CONSULTA_SEG` |

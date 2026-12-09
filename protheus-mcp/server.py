@@ -493,16 +493,16 @@ def app_http():
     if not local and len(CONFIG.http_token) < 24:
         raise SystemExit("Para escutar fora do localhost, defina MCP_TOKEN com pelo menos 24 caracteres no .env.")
     seguranca = None
-    if not local:
-        if CONFIG.http_hosts_permitidos:
-            seguranca = TransportSecuritySettings(
-                enable_dns_rebinding_protection=True,
-                allowed_hosts=list(CONFIG.http_hosts_permitidos),
-                allowed_origins=[f"https://{h}" for h in CONFIG.http_hosts_permitidos]
-                + [f"http://{h}" for h in CONFIG.http_hosts_permitidos],
-            )
-        else:
-            seguranca = TransportSecuritySettings(enable_dns_rebinding_protection=False)
+    if CONFIG.http_hosts_permitidos:
+        # Também vale em 127.0.0.1: pelo túnel SSH da ponte, as requisições chegam com Host "ponte:8765".
+        seguranca = TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=list(CONFIG.http_hosts_permitidos),
+            allowed_origins=[f"https://{h}" for h in CONFIG.http_hosts_permitidos]
+            + [f"http://{h}" for h in CONFIG.http_hosts_permitidos],
+        )
+    elif not local:
+        seguranca = TransportSecuritySettings(enable_dns_rebinding_protection=False)
     app = mcp.streamable_http_app(host=host, stateless_http=True, transport_security=seguranca)
     if CONFIG.http_token:
         app = AutenticacaoToken(app, CONFIG.http_token)

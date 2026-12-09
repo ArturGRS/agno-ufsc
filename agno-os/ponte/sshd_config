@@ -1,0 +1,30 @@
+Port 2222
+HostKey /keys/ssh_host_ed25519_key
+PidFile /run/sshd.pid
+
+# Só a chave do PC-ponte, só o usuário "ponte"
+AllowUsers ponte
+AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+PermitEmptyPasswords no
+MaxAuthTries 3
+LoginGraceTime 20
+
+# Só túnel reverso, para a porta 8765 (visível na rede do Docker como ponte:8765)
+AllowTcpForwarding remote
+GatewayPorts clientspecified
+PermitListen 0.0.0.0:8765
+PermitOpen none
+AllowAgentForwarding no
+AllowStreamLocalForwarding no
+X11Forwarding no
+PermitTTY no
+PermitTunnel no
+ForceCommand /sbin/nologin
+
+ClientAliveInterval 30
+ClientAliveCountMax 3
+LogLevel INFO

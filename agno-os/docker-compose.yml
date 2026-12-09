@@ -34,6 +34,20 @@ services:
       - agent-os
     restart: unless-stopped
 
+  ponte:
+    # Recebe o túnel SSH do PC da empresa; o agent-os chama http://ponte:8765/mcp
+    build:
+      context: ./ponte
+    environment:
+      PONTE_CHAVE_PUBLICA: ${PONTE_CHAVE_PUBLICA:-}
+    ports:
+      - "2222:2222"                        # SSH só com a chave do PC-ponte
+    expose:
+      - "8765"                             # o MCP do PC, só na rede interna do Docker
+    volumes:
+      - ponte-keys:/keys
+    restart: unless-stopped
+
   caddy:
     image: caddy:2
     ports:
@@ -55,5 +69,6 @@ services:
 
 volumes:
   agno-data:
+  ponte-keys:
   caddy-data:
   caddy-config:
