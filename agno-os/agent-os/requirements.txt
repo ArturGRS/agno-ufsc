@@ -2,7 +2,9 @@
 agno[os]>=2.9,<3
 fastapi
 uvicorn[standard]
-sqlalchemy
+# SqliteDb do Agno importa o modo assíncrono do SQLAlchemy (precisa de greenlet + aiosqlite)
+sqlalchemy[asyncio]
+aiosqlite
 python-multipart
 pyyaml
 # Cliente MCP usado pelo MCPTools do Agno 2.x (o servidor Protheus roda em outro venv, com mcp 2.x)
