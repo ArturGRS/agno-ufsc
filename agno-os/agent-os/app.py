@@ -14,7 +14,10 @@ Execução (dentro do container):  uvicorn app:app --host 0.0.0.0 --port 7777
 """
 from __future__ import annotations
 
+import asyncio
+import logging
 import os
+from urllib.parse import urlparse
 
 from agno.agent import Agent
 from agno.db.sqlite import SqliteDb
@@ -50,18 +53,58 @@ def _env_do_mcp() -> dict[str, str]:
             if not k.endswith("_API_KEY") and k not in ("OS_SECURITY_KEY", "BASIC_AUTH_HASH")}
 
 
+log = logging.getLogger("protheus_agente")
+
+
+async def _alcancavel(url: str, timeout: float = 3.0) -> bool:
+    """Teste rápido de TCP: o MCP (ou a ponte) está atendendo neste endereço?"""
+    u = urlparse(url)
+    porta = u.port or (443 if u.scheme == "https" else 80)
+    try:
+        _, escritor = await asyncio.wait_for(asyncio.open_connection(u.hostname, porta), timeout)
+    except (OSError, asyncio.TimeoutError):
+        return False
+    escritor.close()
+    try:
+        await escritor.wait_closed()
+    except OSError:
+        pass
+    return True
+
+
+class MCPToolsTolerante(MCPTools):
+    """MCPTools que não derruba o AgentOS quando o MCP está fora (ex.: PC-ponte desligado).
+
+    Sem conexão, o agente fica sem as ferramentas do Protheus; com refresh_connection=True o Agno
+    chama connect(force=True) a cada conversa, então elas voltam sozinhas quando a ponte voltar.
+    """
+
+    async def connect(self, force: bool = False):
+        if self.transport == "streamable-http" and self.url and not await _alcancavel(self.url):
+            log.warning("MCP do Protheus inacessível em %s (ponte fora?). Tento de novo na próxima conversa.", self.url)
+            await self._safe_cleanup()
+            return
+        try:
+            await super().connect(force=force)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except BaseException as e:  # noqa: BLE001 - o cliente MCP pode levantar cancelamento do anyio
+            log.warning("Falha ao conectar no MCP do Protheus: %r. Tento de novo na próxima conversa.", e)
+            await self._safe_cleanup()
+
+
 def _ferramentas_protheus() -> MCPTools:
     if MCP_URL:
         token = os.getenv("MCP_TOKEN", "").strip()
         cabecalhos = {"Authorization": f"Bearer {token}"} if token else None
-        return MCPTools(
+        return MCPToolsTolerante(
             transport="streamable-http",
             url=MCP_URL,
             server_params=StreamableHTTPClientParams(url=MCP_URL, headers=cabecalhos),
             timeout_seconds=MCP_TIMEOUT,
             refresh_connection=True,  # reconecta se o servidor remoto reiniciar
         )
-    return MCPTools(
+    return MCPToolsTolerante(
         command=f"{MCP_PYTHON} {MCP_SERVER}",
         env=_env_do_mcp(),
         timeout_seconds=MCP_TIMEOUT,
@@ -77,6 +120,8 @@ Você só lê dados: não existe ferramenta de escrita e você não deve promete
 
 Como trabalhar:
 - Use sempre as ferramentas do Protheus; nunca invente números, pedidos, clientes ou valores.
+- Se as ferramentas do Protheus (listar_empresas, pedido_venda etc.) não estiverem disponíveis nesta conversa,
+  diga que a conexão com o Protheus (PC-ponte da empresa) está fora do ar e peça para tentar de novo mais tarde.
 - Sempre informe a empresa (código e nome). Se o usuário não disser qual, pergunte ou use listar_empresas.
 - Para achar código de cliente ou fornecedor pelo nome ou CNPJ, use buscar_cliente / buscar_fornecedor.
 - Valores: use as colunas *_REAIS. VALOR_ITEM está na moeda original (veja DESC_MOEDA). Se ORIGEM_TAXA for

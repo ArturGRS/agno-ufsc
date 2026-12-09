@@ -41,6 +41,8 @@ $PortaSsh = if ($conf['VPS_PORTA_SSH']) { $conf['VPS_PORTA_SSH'] } else { '2222'
 $env:MCP_HOST             = '127.0.0.1'
 $env:MCP_PORTA            = "$PortaMcp"
 $env:MCP_HOSTS_PERMITIDOS = "ponte:$PortaMcp,127.0.0.1:$PortaMcp,localhost:$PortaMcp"
+# Nome interno da ponte na VPS, se não for "ponte" (ex.: Easypanel App: work_ponte:8765)
+if ($conf['HOSTS_EXTRA']) { $env:MCP_HOSTS_PERMITIDOS += ",$($conf['HOSTS_EXTRA'])" }
 $env:PASTA_LOGS           = $PastaLogs
 
 $argsSsh = @(

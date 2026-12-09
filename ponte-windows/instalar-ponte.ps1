@@ -8,7 +8,9 @@ Arquivos locais (fora do OneDrive/git): %LOCALAPPDATA%\ProtheusPonte
 #>
 param(
     [string]$VpsHost,
-    [int]$PortaSsh = 2222
+    [int]$PortaSsh = 2222,
+    # Nomes:porta pelos quais o agente chama a ponte, além de "ponte:8765" (ex.: "work_ponte:8765")
+    [string]$HostsExtra = ''
 )
 $ErrorActionPreference = 'Stop'
 
@@ -59,7 +61,7 @@ if ($texto -match '(?m)^PROTHEUS_PASSWORD=\s*$') {
 
 # 4. VPS + tarefa agendada (sobe no logon deste usuário)
 if ($VpsHost) {
-    [IO.File]::WriteAllText((Join-Path $Base 'ponte.conf'), "VPS_HOST=$VpsHost`r`nVPS_PORTA_SSH=$PortaSsh`r`n", $Utf8)
+    [IO.File]::WriteAllText((Join-Path $Base 'ponte.conf'), "VPS_HOST=$VpsHost`r`nVPS_PORTA_SSH=$PortaSsh`r`nHOSTS_EXTRA=$HostsExtra`r`n", $Utf8)
     $script = Join-Path $PSScriptRoot 'iniciar-ponte.ps1'
     $acao = New-ScheduledTaskAction -Execute 'powershell.exe' `
         -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`""
