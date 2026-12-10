@@ -21,7 +21,7 @@ COPY agno-os/agent-os/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
 # Só o código: o .env (senha) NÃO entra na imagem, vem por env_file no compose
-COPY protheus-mcp/*.py /app/protheus-mcp/
+COPY protheus-mcp/*.py protheus-mcp/tela_consulta.html /app/protheus-mcp/
 COPY agno-os/agent-os/app.py /app/app.py
 
 RUN useradd --create-home agno && mkdir -p /data/logs && chown -R agno:agno /data

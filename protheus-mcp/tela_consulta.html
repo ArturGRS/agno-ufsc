@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consulta Protheus</title>
+<!--
+  Tela de consulta do servidor MCP Protheus (MCP App, renderizada pelo Claude desktop).
+  Não acessa o banco: cada botão chama uma ferramenta do próprio servidor (tools/call),
+  que roda o SQL validado de consultas.py. Arquivo único, sem bibliotecas externas
+  (o iframe do Claude bloqueia scripts e estilos de fora).
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: var(--color-background-primary, #ffffff);
+    --bg2: var(--color-background-secondary, #f6f6f4);
+    --bg3: var(--color-background-tertiary, #eeeeea);
+    --fg: var(--color-text-primary, #1f1f1d);
+    --fg2: var(--color-text-secondary, #5f5e5a);
+    --line: var(--color-border-primary, #dcdbd5);
+    --accent: var(--color-text-info, #2563a8);
+    --ok: var(--color-text-success, #2e7d32);
+    --warn: var(--color-text-warning, #a15c00);
+    --bad: var(--color-text-danger, #b3261e);
+    --radius: var(--border-radius-md, 8px);
+    --font: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+    --mono: var(--font-mono, ui-monospace, "Cascadia Mono", Consolas, monospace);
+  }
+  [data-theme="dark"] {
+    --bg: var(--color-background-primary, #1f1f1e);
+    --bg2: var(--color-background-secondary, #2a2a28);
+    --bg3: var(--color-background-tertiary, #333331);
+    --fg: var(--color-text-primary, #ececea);
+    --fg2: var(--color-text-secondary, #a8a7a2);
+    --line: var(--color-border-primary, #44443f);
+    --accent: var(--color-text-info, #7fb2ec);
+    --ok: var(--color-text-success, #7cc47f);
+    --warn: var(--color-text-warning, #e0a448);
+    --bad: var(--color-text-danger, #f08a80);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 var(--font); }
+  body { padding: 12px 14px 16px; }
+  button, input, select { font: inherit; color: inherit; }
+
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 10px; }
+  header h1 { font-size: 16px; font-weight: 600; margin: 0; }
+  .amb { font-size: 12px; padding: 2px 8px; border-radius: 99px; border: 1px solid currentColor; }
+  .amb.homolog { color: var(--warn); }
+  .amb.prod { color: var(--ok); }
+  .grow { flex: 1; }
+  label.inline { display: flex; align-items: center; gap: 6px; color: var(--fg2); }
+
+  nav { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 12px; overflow-x: auto; }
+  nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 7px 12px; cursor: pointer; color: var(--fg2); white-space: nowrap; }
+  nav button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+
+  .modes { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .modes button { border: 1px solid var(--line); background: var(--bg); border-radius: 99px; padding: 3px 12px; cursor: pointer; color: var(--fg2); }
+  .modes button[aria-pressed="true"] { background: var(--bg3); color: var(--fg); border-color: var(--fg2); }
+
+  form { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 10px; align-items: end;
+         background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 12px; }
+  form label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--fg2); }
+  form label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--fg); padding-bottom: 6px; }
+  input[type=text], input[type=date], input[type=number], select {
+    padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); min-width: 0; width: 100%; }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .with-btn { display: flex; gap: 4px; }
+  .with-btn input { flex: 1; }
+  .actions { display: flex; gap: 8px; grid-column: 1 / -1; justify-content: flex-end; }
+  .btn { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  .btn.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
+  .btn.small { padding: 2px 8px; font-size: 12px; }
+  .btn:disabled { opacity: .5; cursor: default; }
+
+  .msg { padding: 8px 12px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg2); margin-bottom: 10px; }
+  .msg.erro { color: var(--bad); border-color: currentColor; }
+  .msg.aviso { color: var(--warn); border-color: currentColor; }
+  .loading { color: var(--fg2); padding: 8px 2px; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .card { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; background: var(--bg); }
+  .card .k { font-size: 12px; color: var(--fg2); }
+  .card .v { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; word-break: break-word; }
+  .card .v.txt { font-size: 13px; font-weight: 500; }
+
+  .tbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 6px; }
+  .tbar h3 { margin: 0; font-size: 14px; }
+  .tbar .count { color: var(--fg2); font-size: 12px; }
+  .tbar input { width: 200px; }
+  .twrap { overflow: auto; max-height: 520px; border: 1px solid var(--line); border-radius: var(--radius); }
+  table { border-collapse: collapse; width: max-content; min-width: 100%; font-size: 12.5px; }
+  th, td { padding: 5px 9px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; vertical-align: top; }
+  th { position: sticky; top: 0; background: var(--bg2); font-weight: 600; cursor: pointer; user-select: none; z-index: 1; }
+  th .arrow { color: var(--fg2); font-size: 10px; margin-left: 3px; }
+  th.num { text-align: right; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.wrap { white-space: normal; min-width: 220px; max-width: 360px; }
+  tbody tr:hover td { background: var(--bg2); }
+  tfoot td { font-weight: 600; background: var(--bg2); position: sticky; bottom: 0; }
+  a.lnk, button.lnk { color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; font: inherit; }
+
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 11.5px; border: 1px solid currentColor; }
+  .pill.ok { color: var(--ok); } .pill.warn { color: var(--warn); } .pill.bad { color: var(--bad); } .pill.neutral { color: var(--fg2); }
+
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: 13px; }
+  .kv dt { color: var(--fg2); } .kv dd { margin: 0; font-family: var(--mono); }
+  .hidden { display: none !important; }
+  .toast { position: fixed; bottom: 10px; right: 10px; background: var(--fg); color: var(--bg); padding: 6px 12px; border-radius: 6px; font-size: 13px; z-index: 9; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Consulta Protheus</h1>
+  <span id="amb" class="amb hidden"></span>
+  <span class="grow"></span>
+  <label class="inline">Empresa
+    <select id="empresa" aria-label="Empresa"><option value="">carregando…</option></select>
+  </label>
+  <button id="btn-tela-cheia" class="btn small hidden" type="button" title="Abrir em tela cheia">⤢ Tela cheia</button>
+</header>
+
+<nav role="tablist" id="abas">
+  <button role="tab" data-aba="vendas">Vendas</button>
+  <button role="tab" data-aba="compras">Compras</button>
+  <button role="tab" data-aba="financeiro">Financeiro</button>
+  <button role="tab" data-aba="cadastros">Cadastros</button>
+  <button role="tab" data-aba="diagnostico">Diagnóstico</button>
+</nav>
+
+<!-- ============================ VENDAS ============================ -->
+<section data-painel="vendas" class="hidden">
+  <div class="modes" data-grupo="vendas">
+    <button type="button" data-modo="pedido">Pedido</button>
+    <button type="button" data-modo="lista">Lista de pedidos</button>
+    <button type="button" data-modo="resumo">Resumo da carteira</button>
+  </div>
+  <form data-form="vendas-pedido">
+    <label>Número do pedido<input type="text" name="numero" maxlength="20" required placeholder="ex.: 007514"></label>
+    <label>Filial (opcional)<input type="text" name="filial" maxlength="4"></label>
+    <div class="actions"><button class="btn primary">Consultar</button></div>
+  </form>
+  <form data-form="vendas-lista" class="hidden">
+    <label>Situação<select name="situacao">
+      <option value="">(todas)</option>
+      <option>Em aberto - não liberado</option><option>Liberado - apto a faturar</option>
+      <option>Bloqueado por crédito</option><option>Bloqueado por estoque</option>
+      <option>Faturado parcial</option><option>Faturado</option><option>Eliminado por resíduo</option>
+    </select></label>
+    <label>Cliente (código)<span class="with-btn"><input type="text" name="cliente" maxlength="20"><button type="button" class="btn small" data-buscar="cliente" title="Buscar cliente pelo nome">🔍</button></span></label>
+    <label>Vendedor (código)<input type="text" name="vendedor" maxlength="20"></label>
+    <label>Filial<input type="text" name="filial" maxlength="4"></label>
+    <label>Emissão de<input type="date" name="data_de"></label>
+    <label>Emissão até<input type="date" name="data_ate"></label>
+    <label>Limite de linhas<input type="number" name="limite" value="100" min="1" max="1000"></label>
+    <label class="check"><input type="checkbox" name="somente_em_aberto"> Só com saldo a faturar</label>
+    <label class="check"><input type="checkbox" name="incluir_intercompany" checked> Incluir intercompany</label>
+    <label class="check"><input type="checkbox" name="detalhado"> Todas as colunas</label>
+    <div class="actions"><span class="grow" style="color:var(--fg2);font-size:12px;align-self:center">Período vazio = últimos 365 dias</span><button class="btn primary">Listar</button></div>
+  </form>
+  <form data-form="vendas-resumo" class="hidden">
+    <label>Emissão de<input type="date" name="data_de"></label>
+    <label>Emissão até<input type="date" name="data_ate"></label>
+    <label class="check"><input type="checkbox" name="incluir_intercompany" checked> Incluir intercompany</label>
+    <div class="actions"><button class="btn primary">Resumir</button></div>
+  </form>
+  <div data-resultado="vendas"></div>
+</section>
+
+<!-- ============================ COMPRAS ============================ -->
+<section data-painel="compras" class="hidden">
+  <div class="modes" data-grupo="compras">
+    <button type="button" data-modo="pedido">Pedido</button>
+    <button type="button" data-modo="lista">Lista de pedidos</button>
+    <button type="button" data-modo="resumo">Resumo de compras</button>
+  </div>
+  <form data-form="compras-pedido">
+    <label>Número do pedido<input type="text" name="numero" maxlength="20" required placeholder="ex.: 014869"></label>
+    <label>Filial (opcional)<input type="text" name="filial" maxlength="4"></label>
+    <div class="actions"><button class="btn primary">Consultar</button></div>
+  </form>
+  <form data-form="compras-lista" class="hidden">
+    <label>Situação<select name="situacao">
+      <option value="">(todas)</option>
+      <option>Em aberto</option><option>Em aberto - atrasado</option><option>Aguardando aprovação</option>
+      <option>Reprovado</option><option>Bloqueado - sem aprovador pendente</option><option>Recebido parcial</option>
+      <option>Recebido</option><option>Recebido a maior</option><option>Eliminado por resíduo</option>
+    </select></label>
+    <label>Fornecedor (código)<span class="with-btn"><input type="text" name="fornecedor" maxlength="20"><button type="button" class="btn small" data-buscar="fornecedor" title="Buscar fornecedor pelo nome">🔍</button></span></label>
+    <label>Comprador (parte do nome)<input type="text" name="comprador" maxlength="40"></label>
+    <label>Aprovador pendente (nome)<input type="text" name="aprovador" maxlength="40"></label>
+    <label>Centro de custo<input type="text" name="centro_custo" maxlength="20"></label>
+    <label>Filial<input type="text" name="filial" maxlength="4"></label>
+    <label>Emissão de<input type="date" name="data_de"></label>
+    <label>Emissão até<input type="date" name="data_ate"></label>
+    <label>Limite de linhas<input type="number" name="limite" value="100" min="1" max="1000"></label>
+    <label class="check"><input type="checkbox" name="somente_em_aberto"> Só com saldo a receber</label>
+    <label class="check"><input type="checkbox" name="detalhado"> Todas as colunas</label>
+    <div class="actions"><span class="grow" style="color:var(--fg2);font-size:12px;align-self:center">Período vazio = últimos 365 dias</span><button class="btn primary">Listar</button></div>
+  </form>
+  <form data-form="compras-resumo" class="hidden">
+    <label>Emissão de<input type="date" name="data_de"></label>
+    <label>Emissão até<input type="date" name="data_ate"></label>
+    <div class="actions"><button class="btn primary">Resumir</button></div>
+  </form>
+  <div data-resultado="compras"></div>
+</section>
+
+<!-- ============================ FINANCEIRO ============================ -->
+<section data-painel="financeiro" class="hidden">
+  <form data-form="financeiro-titulos">
+    <label>Pedido de venda<input type="text" name="numero" maxlength="20" required></label>
+    <div class="actions"><span class="grow" style="color:var(--fg2);font-size:12px;align-self:center">Parcelas a receber geradas pelas notas do pedido (pago / vencido / a vencer)</span><button class="btn primary">Consultar títulos</button></div>
+  </form>
+  <div data-resultado="financeiro"></div>
+</section>
+
+<!-- ============================ CADASTROS ============================ -->
+<section data-painel="cadastros" class="hidden">
+  <form data-form="cadastros-busca">
+    <label>Procurar em<select name="tipo"><option value="cliente">Clientes</option><option value="fornecedor">Fornecedores</option></select></label>
+    <label style="grid-column: span 2">Nome, fantasia, CNPJ/CPF ou código<input type="text" name="texto" minlength="3" required></label>
+    <label>Limite<input type="number" name="limite" value="20" min="1" max="50"></label>
+    <div class="actions"><button class="btn primary">Buscar</button></div>
+  </form>
+  <div data-resultado="cadastros"></div>
+</section>
+
+<!-- ============================ DIAGNÓSTICO ============================ -->
+<section data-painel="diagnostico" class="hidden">
+  <form data-form="diagnostico">
+    <div class="actions"><span class="grow" style="color:var(--fg2);font-size:12px;align-self:center">Testa a conexão, mostra a data do último pedido e o mapa de tabelas (SX2) da empresa</span><button class="btn primary">Rodar diagnóstico</button></div>
+  </form>
+  <div data-resultado="diagnostico"></div>
+</section>
+
+<script>
+"use strict";
+/* =====================================================================
+   1. Ponte com o Claude (protocolo MCP Apps, JSON-RPC por postMessage)
+   ===================================================================== */
+const Ponte = (() => {
+  let proximoId = 1;
+  const pendentes = new Map();
+  const ouvintes = {};
+  let hostCtx = {};
+
+  function enviar(msg) { window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*"); }
+
+  function pedir(method, params, timeoutMs = 120000) {
+    const id = proximoId++;
+    enviar({ id, method, params });
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => { pendentes.delete(id); reject(new Error("Sem resposta do Claude (" + method + ").")); }, timeoutMs);
+      pendentes.set(id, { resolve, reject, t });
+    });
+  }
+  function notificar(method, params) { enviar({ method, params: params || {} }); }
+
+  window.addEventListener("message", (ev) => {
+    if (ev.source !== window.parent) return;
+    const m = ev.data;
+    if (!m || m.jsonrpc !== "2.0") return;
+    if (m.id !== undefined && pendentes.has(m.id) && !m.method) {
+      const p = pendentes.get(m.id); pendentes.delete(m.id); clearTimeout(p.t);
+      if (m.error) p.reject(new Error(m.error.message || "Erro do Claude")); else p.resolve(m.result);
+      return;
+    }
+    if (m.method === "ui/resource-teardown" && m.id !== undefined) { enviar({ id: m.id, result: {} }); return; }
+    if (m.method === "ui/notifications/host-context-changed") { aplicarContexto(m.params || {}); }
+    (ouvintes[m.method] || []).forEach((fn) => fn(m.params || {}));
+    if (m.method && m.id !== undefined && !(m.method in ouvintes)) {
+      enviar({ id: m.id, error: { code: -32601, message: "Método não suportado: " + m.method } });
+    }
+  });
+
+  function aplicarContexto(ctx) {
+    hostCtx = { ...hostCtx, ...ctx };
+    if (ctx.theme) document.documentElement.dataset.theme = ctx.theme;
+    const vars = ctx.styles && ctx.styles.variables;
+    if (vars) for (const [k, v] of Object.entries(vars)) if (v) document.documentElement.style.setProperty(k, v);
+    const modos = hostCtx.availableDisplayModes || [];
+    document.getElementById("btn-tela-cheia").classList.toggle("hidden", !modos.includes("fullscreen") || hostCtx.displayMode === "fullscreen");
+  }
+
+  async function iniciar() {
+    const r = await pedir("ui/initialize", {
+      protocolVersion: "2026-01-26",
+      appInfo: { name: "consulta-protheus", version: "1.0.0" },
+      appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+    }, 15000);
+    aplicarContexto((r && r.hostContext) || {});
+    notificar("ui/notifications/initialized");
+    // Informa a altura ao Claude para o iframe crescer junto com o conteúdo
+    let ultima = 0;
+    const medir = () => {
+      const h = Math.ceil(document.documentElement.scrollHeight);
+      if (Math.abs(h - ultima) > 2) { ultima = h; notificar("ui/notifications/size-changed", { height: h }); }
+    };
+    new ResizeObserver(medir).observe(document.body);
+    medir();
+    return r;
+  }
+
+  /** Chama uma ferramenta do servidor Protheus e devolve o objeto (dict Python). */
+  async function ferramenta(nome, args) {
+    const r = await pedir("tools/call", { name: nome, arguments: args || {} });
+    return lerResultado(r);
+  }
+
+  return {
+    iniciar, ferramenta, notificar, pedir,
+    on: (method, fn) => { (ouvintes[method] = ouvintes[method] || []).push(fn); },
+    contexto: () => hostCtx,
+  };
+})();
+
+function lerResultado(r) {
+  if (!r) return { erro: "Resposta vazia." };
+  let dados = r.structuredContent;
+  if (dados && typeof dados === "object" && Object.keys(dados).length === 1 && "result" in dados) dados = dados.result;
+  if (!dados) {
+    const txt = (r.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+    try { dados = JSON.parse(txt); } catch { dados = { erro: txt || "Resposta sem dados." }; }
+  }
+  if (r.isError && !dados.erro) dados = { erro: JSON.stringify(dados) };
+  return dados;
+}
+
+/* =====================================================================
+   2. Formatação
+   ===================================================================== */
+const fmtMoeda = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtQtd = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 4 });
+const RE_DATA = /^(\d{4})-(\d{2})-(\d{2})(T.*)?$/;
+const RE_AAAAMMDD = /^(\d{4})(\d{2})(\d{2})$/;
+
+function ehValor(col) { return /(VALOR|SALDO|_REAIS$|^FRETE$|^PRECO|^DESCONTO$|^IPI$|^ICMS|^SEGURO$|^DESPESAS$|TOTAL)/.test(col) && !/^SALDO_QTD$/.test(col); }
+function ehQtd(col) { return /^(QTD|SALDO_QTD|ITENS$|PEDIDOS$|TAXA_MOEDA$)/.test(col); }
+function ehDataCol(col) { return /(EMISSAO|ENTREGA|DATA|VENCIMENTO|^ULTIMO_PEDIDO)/.test(col); }
+
+function formatar(col, v) {
+  if (v === null || v === undefined || v === "") return "";
+  if (typeof v === "number") return ehQtd(col) && !ehValor(col) ? fmtQtd.format(v) : (ehValor(col) ? fmtMoeda.format(v) : fmtQtd.format(v));
+  if (typeof v === "string") {
+    let m = v.match(RE_DATA);
+    if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+    if (ehDataCol(col) && (m = v.match(RE_AAAAMMDD))) return `${m[3]}/${m[2]}/${m[1]}`;
+  }
+  return String(v);
+}
+function rotulo(col) { return col.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase()); }
+
+function classeSituacao(s) {
+  if (!s) return "neutral";
+  if (/^(Faturado|Recebido|Pago)$/.test(s) || /apto a faturar/.test(s)) return "ok";
+  if (/Bloqueado|Reprovado|atrasado|Vencido|a maior/.test(s)) return "bad";
+  if (/Eliminado/.test(s)) return "neutral";
+  return "warn";
+}
+
+function el(tag, attrs, ...filhos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const f of filhos.flat()) if (f !== null && f !== undefined && f !== false) e.append(f instanceof Node ? f : String(f));
+  return e;
+}
+
+function toast(txt) {
+  const t = el("div", { class: "toast", role: "status" }, txt);
+  document.body.append(t); setTimeout(() => t.remove(), 2200);
+}
+
+/* =====================================================================
+   3. Tabela com ordenação, filtro, total e cópia (CSV)
+   ===================================================================== */
+const COLS_TEXTO_LONGO = new Set(["DESCRICAO", "NOME_CLIENTE", "NOME_FORNECEDOR", "NOME", "DESC_TES", "DESC_COND_PAGTO", "DESC_CENTRO_CUSTO", "MENSAGEM_NOTA"]);
+
+function tabela(titulo, linhas, opcoes = {}) {
+  const caixa = el("div");
+  if (!linhas || !linhas.length) { caixa.append(el("div", { class: "msg" }, `${titulo}: nenhum registro.`)); return caixa; }
+  const cols = Object.keys(linhas[0]);
+  let ordem = { col: null, dir: 1 };
+  let filtro = "";
+
+  const busca = el("input", { type: "text", placeholder: "Filtrar nesta tabela…", "aria-label": "Filtrar " + titulo });
+  const contador = el("span", { class: "count" });
+  const btnCopiar = el("button", { class: "btn small", type: "button" }, "Copiar (Excel)");
+  const barra = el("div", { class: "tbar" }, el("h3", {}, titulo), contador, el("span", { class: "grow" }), busca, btnCopiar,
+    ...(opcoes.extrasBarra || []));
+  const thead = el("thead"), tbody = el("tbody"), tfoot = el("tfoot");
+  const t = el("table", {}, thead, tbody, tfoot);
+  caixa.append(barra, el("div", { class: "twrap" }, t));
+
+  const colsSomaveis = cols.filter((c) => ehValor(c) && !/^(PRECO|TAXA)/.test(c) && linhas.some((l) => typeof l[c] === "number"));
+
+  function visiveis() {
+    let ls = linhas;
+    if (filtro) {
+      const f = filtro.toLowerCase();
+      ls = ls.filter((l) => cols.some((c) => String(formatar(c, l[c])).toLowerCase().includes(f)));
+    }
+    if (ordem.col) {
+      const c = ordem.col;
+      ls = [...ls].sort((a, b) => {
+        const x = a[c], y = b[c];
+        if (x === y) return 0; if (x === null || x === undefined) return 1; if (y === null || y === undefined) return -1;
+        return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "pt-BR", { numeric: true })) * ordem.dir;
+      });
+    }
+    return ls;
+  }
+
+  function desenhar() {
+    const ls = visiveis();
+    thead.replaceChildren(el("tr", {}, cols.map((c) => el("th", { scope: "col", class: typeof linhas[0][c] === "number" ? "num" : null, onclick: () => { ordem = { col: c, dir: ordem.col === c ? -ordem.dir : 1 }; desenhar(); } },
+      rotulo(c), ordem.col === c ? el("span", { class: "arrow" }, ordem.dir > 0 ? "▲" : "▼") : ""))));
+    const frag = document.createDocumentFragment();
+    for (const l of ls) {
+      frag.append(el("tr", {}, cols.map((c) => {
+        const v = l[c];
+        const ehNum = typeof v === "number";
+        let conteudo = formatar(c, v);
+        if (/^SITUACAO/.test(c) && v) conteudo = el("span", { class: "pill " + classeSituacao(v) }, v);
+        else if (opcoes.links && opcoes.links[c] && v) conteudo = el("button", { class: "lnk", type: "button", onclick: () => opcoes.links[c](l) }, conteudo);
+        return el("td", { class: ehNum ? "num" : (COLS_TEXTO_LONGO.has(c) ? "wrap" : null) }, conteudo);
+      })));
+    }
+    tbody.replaceChildren(frag);
+    tfoot.replaceChildren();
+    if (colsSomaveis.length && ls.length > 1) {
+      tfoot.append(el("tr", {}, cols.map((c, i) => colsSomaveis.includes(c)
+        ? el("td", { class: "num" }, fmtMoeda.format(ls.reduce((s, l) => s + (l[c] || 0), 0)))
+        : el("td", {}, i === 0 ? "Total" : ""))));
+    }
+    contador.textContent = ls.length === linhas.length ? `${linhas.length} linha(s)` : `${ls.length} de ${linhas.length} linha(s)`;
+  }
+
+  busca.addEventListener("input", () => { filtro = busca.value.trim(); desenhar(); });
+  btnCopiar.addEventListener("click", async () => {
+    const ls = visiveis();
+    const esc = (s) => /[\t\n"]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    const txt = [cols.map(rotulo).join("\t"), ...ls.map((l) => cols.map((c) => esc(formatar(c, l[c]))).join("\t"))].join("\n");
+    try { await navigator.clipboard.writeText(txt); }
+    catch {
+      const ta = el("textarea", { style: "position:fixed;opacity:0" }); ta.value = txt; document.body.append(ta); ta.select();
+      document.execCommand("copy"); ta.remove();
+    }
+    toast(`${ls.length} linha(s) copiadas. Cole no Excel.`);
+  });
+  desenhar();
+  return caixa;
+}
+
+function cards(pares) {
+  return el("div", { class: "cards" }, pares.filter(([, v]) => v !== undefined && v !== null).map(([k, v, txt]) =>
+    el("div", { class: "card" }, el("div", { class: "k" }, k), el("div", { class: "v" + (txt ? " txt" : "") }, v))));
+}
+
+/* =====================================================================
+   4. Estado, abas e execução das consultas
+   ===================================================================== */
+const Estado = { empresa: "", empresas: [], setores: ["vendas", "compras", "financeiro", "cadastros"], ambiente: "" };
+const ABA_SETOR = { vendas: "vendas", compras: "compras", financeiro: "financeiro", cadastros: "cadastros", diagnostico: null };
+const selEmpresa = document.getElementById("empresa");
+
+function nomeEmpresa(cod) { const e = Estado.empresas.find((x) => x.codigo === cod); return e ? `${e.codigo} - ${e.nome}` : cod; }
+
+function mostrarAba(aba) {
+  document.querySelectorAll("#abas button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.aba === aba)));
+  document.querySelectorAll("section[data-painel]").forEach((s) => s.classList.toggle("hidden", s.dataset.painel !== aba));
+}
+function mostrarModo(grupo, modo) {
+  document.querySelectorAll(`.modes[data-grupo="${grupo}"] button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.modo === modo)));
+  document.querySelectorAll(`form[data-form^="${grupo}-"]`).forEach((f) => f.classList.toggle("hidden", f.dataset.form !== `${grupo}-${modo}`));
+}
+
+function lerForm(form) {
+  const a = {};
+  for (const campo of form.elements) {
+    if (!campo.name) continue;
+    if (campo.type === "checkbox") a[campo.name] = campo.checked;
+    else if (campo.type === "number") { if (campo.value !== "") a[campo.name] = Number(campo.value); }
+    else if (campo.value.trim() !== "") a[campo.name] = campo.value.trim();
+  }
+  return a;
+}
+
+let ultimaConsulta = null;
+
+/** Executa a ferramenta, mostra "consultando…" e entrega o resultado ao desenhista. */
+async function executar(destino, nome, args, desenhar) {
+  const caixa = document.querySelector(`[data-resultado="${destino}"]`);
+  if (!Estado.empresa && nome !== "listar_empresas") { caixa.replaceChildren(el("div", { class: "msg erro" }, "Escolha a empresa.")); return; }
+  const argsFinal = { empresa: Estado.empresa, ...args };
+  caixa.replaceChildren(el("div", { class: "loading", role: "status" }, `Consultando ${nomeEmpresa(Estado.empresa)}…`));
+  document.querySelectorAll("form .btn.primary").forEach((b) => (b.disabled = true));
+  const t0 = performance.now();
+  try {
+    const dados = await Ponte.ferramenta(nome, argsFinal);
+    const seg = ((performance.now() - t0) / 1000).toFixed(1);
+    caixa.replaceChildren();
+    if (dados.erro) { caixa.append(el("div", { class: "msg erro" }, dados.erro)); return; }
+    ultimaConsulta = { nome, args: argsFinal, dados };
+    caixa.append(barraResultado(nome, argsFinal, dados, seg));
+    if (dados.truncado) caixa.append(el("div", { class: "msg aviso" }, "Há mais registros do que o limite. Refine os filtros ou aumente o limite."));
+    if (dados.mensagem && !dados.total_linhas) caixa.append(el("div", { class: "msg" }, dados.mensagem));
+    else desenhar(caixa, dados, argsFinal);
+  } catch (e) {
+    caixa.replaceChildren(el("div", { class: "msg erro" }, e.message || String(e)));
+  } finally {
+    document.querySelectorAll("form .btn.primary").forEach((b) => (b.disabled = false));
+  }
+}
+
+function barraResultado(nome, args, dados, seg) {
+  const resumoArgs = Object.entries(args).filter(([k, v]) => k !== "empresa" && v !== false && v !== "" && !(k === "incluir_intercompany" && v === true))
+    .map(([k, v]) => `${k}=${v === true ? "sim" : v}`).join(" · ");
+  const per = dados.periodo ? ` · período ${formatar("DATA", dados.periodo.de)} a ${formatar("DATA", dados.periodo.ate)}` : "";
+  return el("div", { class: "tbar", style: "margin-top:0" },
+    el("span", { class: "count" }, `${nomeEmpresa(args.empresa)} · ${nome}${resumoArgs ? " · " + resumoArgs : ""}${per} · ${seg}s`),
+    el("span", { class: "grow" }),
+    el("button", { class: "btn small", type: "button", title: "Envia este resultado para o Claude analisar na conversa", onclick: () => perguntarAoClaude(nome, args, dados) }, "Analisar no chat"));
+}
+
+async function perguntarAoClaude(nome, args, dados) {
+  const copia = { ...dados };
+  if (Array.isArray(copia.linhas) && copia.linhas.length > 60) { copia.linhas = copia.linhas.slice(0, 60); copia.observacao = "Só as 60 primeiras linhas foram enviadas."; }
+  const json = JSON.stringify({ ferramenta: nome, argumentos: args, resultado: copia });
+  try {
+    await Ponte.pedir("ui/update-model-context", { content: [{ type: "text", text: "Resultado mostrado na tela de consulta Protheus:\n" + json }] }, 10000);
+    await Ponte.pedir("ui/message", { role: "user", content: [{ type: "text", text: `Analise o resultado da consulta "${nome}" (${nomeEmpresa(args.empresa)}) que está na tela de consulta Protheus.` }] }, 10000);
+  } catch {
+    try {
+      await Ponte.pedir("ui/message", { role: "user", content: [{ type: "text", text: `Analise este resultado da tela de consulta Protheus:\n${json.slice(0, 30000)}` }] }, 10000);
+    } catch (e) { toast("O Claude não aceitou a mensagem: " + e.message); return; }
+  }
+  toast("Enviado para o chat.");
+}
+
+/* ---------- Desenhistas ---------- */
+function abrirPedidoVenda(numero, filial) {
+  mostrarAba("vendas"); mostrarModo("vendas", "pedido");
+  const f = document.querySelector('form[data-form="vendas-pedido"]');
+  f.numero.value = numero; f.filial.value = filial || "";
+  executar("vendas", "pedido_venda", { numero, ...(filial ? { filial } : {}) }, desenharPedidoVenda);
+}
+function abrirPedidoCompra(numero, filial) {
+  mostrarAba("compras"); mostrarModo("compras", "pedido");
+  const f = document.querySelector('form[data-form="compras-pedido"]');
+  f.numero.value = numero; f.filial.value = filial || "";
+  executar("compras", "pedido_compra", { numero, ...(filial ? { filial } : {}) }, desenharPedidoCompra);
+}
+function abrirTitulos(numero) {
+  mostrarAba("financeiro");
+  document.querySelector('form[data-form="financeiro-titulos"]').numero.value = numero;
+  executar("financeiro", "titulos_pedido_venda", { numero }, desenharTitulos);
+}
+
+function desenharPedidoVenda(caixa, d) {
+  const l0 = d.linhas[0] || {};
+  const r = d.resumo || {};
+  caixa.append(cards([
+    ["Pedido", `${l0.PEDIDO} (filial ${l0.FILIAL})`, true],
+    ["Cliente", `${l0.CLIENTE}/${l0.LOJA} - ${l0.NOME_CLIENTE || ""}`, true],
+    ["Emissão", formatar("EMISSAO", l0.EMISSAO), true],
+    ["Vendedor", l0.NOME_VENDEDOR || l0.VENDEDOR || "-", true],
+    ["Cond. pagamento", l0.DESC_COND_PAGTO || l0.COND_PAGTO || "-", true],
+    ["Moeda", `${l0.DESC_MOEDA || l0.MOEDA}${l0.ORIGEM_TAXA && l0.ORIGEM_TAXA !== "Real" ? " · " + l0.ORIGEM_TAXA : ""}`, true],
+    ["Valor total (R$)", fmtMoeda.format(r.valor_total_reais || 0)],
+    ["Saldo a faturar (R$)", fmtMoeda.format(r.saldo_a_faturar_reais || 0)],
+    ["Situações", (r.situacoes || []).join(", "), true],
+    ["Notas fiscais", (r.notas_fiscais || []).join(", ") || "nenhuma", true],
+    ["Intercompany", l0.INTERCOMPANY === "S" ? "Sim" : "Não", true],
+  ]));
+  const titulos = el("button", { class: "btn small", type: "button", onclick: () => abrirTitulos(l0.PEDIDO) }, "Ver títulos a receber");
+  caixa.append(tabela("Itens", d.linhas, { extrasBarra: Estado.setores.includes("financeiro") ? [titulos] : [] }));
+}
+
+function desenharListaVendas(caixa, d) {
+  caixa.append(tabela("Itens de pedidos de venda", d.linhas, { links: { PEDIDO: (l) => abrirPedidoVenda(l.PEDIDO, l.FILIAL) } }));
+}
+
+function desenharResumoVendas(caixa, d) {
+  const tot = (d.por_situacao || []).reduce((s, l) => ({ v: s.v + (l.VALOR_REAIS || 0), s: s.s + (l.SALDO_REAIS || 0) }), { v: 0, s: 0 });
+  caixa.append(cards([["Valor no período (R$)", fmtMoeda.format(tot.v)], ["Saldo em carteira (R$)", fmtMoeda.format(tot.s)]]));
+  const filtrarSituacao = (l) => {
+    mostrarModo("vendas", "lista");
+    const f = document.querySelector('form[data-form="vendas-lista"]');
+    f.situacao.value = l.SITUACAO;
+    const r = document.querySelector('form[data-form="vendas-resumo"]');
+    f.data_de.value = r.data_de.value; f.data_ate.value = r.data_ate.value; f.incluir_intercompany.checked = r.incluir_intercompany.checked;
+    f.requestSubmit();
+  };
+  caixa.append(tabela("Por situação", d.por_situacao, { links: { SITUACAO: filtrarSituacao } }));
+  caixa.append(tabela("Em aberto por TES (locação e remessas separadas)", d.em_aberto_por_tes));
+}
+
+function desenharPedidoCompra(caixa, d) {
+  const l0 = d.linhas[0] || {};
+  const r = d.resumo || {};
+  caixa.append(cards([
+    ["Pedido", `${l0.PEDIDO} (filial ${l0.FILIAL})`, true],
+    ["Fornecedor", `${l0.FORNECEDOR}/${l0.LOJA} - ${l0.NOME_FORNECEDOR || ""}`, true],
+    ["Emissão", formatar("EMISSAO", l0.EMISSAO), true],
+    ["Comprador", l0.COMPRADOR || l0.COD_USUARIO_COMPRADOR || "-", true],
+    ["Cond. pagamento", l0.DESC_COND_PAGTO || l0.COND_PAGTO || "-", true],
+    ["Moedas", (r.moedas || []).join(", "), true],
+    ["Valor total (R$)", fmtMoeda.format(r.valor_total_reais || 0)],
+    ["Saldo a receber (R$)", fmtMoeda.format(r.saldo_a_receber_reais || 0)],
+    ["Situações", (r.situacoes || []).join(", "), true],
+    ["Aprovador pendente", (r.aprovadores_pendentes || []).join(", ") || "-", true],
+  ]));
+  caixa.append(tabela("Itens", d.linhas));
+}
+
+function desenharListaCompras(caixa, d) {
+  caixa.append(tabela("Itens de pedidos de compra", d.linhas, { links: { PEDIDO: (l) => abrirPedidoCompra(l.PEDIDO, l.FILIAL) } }));
+}
+
+function desenharResumoCompras(caixa, d) {
+  const tot = (d.por_situacao || []).reduce((s, l) => ({ v: s.v + (l.VALOR_REAIS || 0), s: s.s + (l.SALDO_REAIS || 0) }), { v: 0, s: 0 });
+  caixa.append(cards([["Valor no período (R$)", fmtMoeda.format(tot.v)], ["Saldo a receber (R$)", fmtMoeda.format(tot.s)]]));
+  const filtrarSituacao = (l) => {
+    mostrarModo("compras", "lista");
+    const f = document.querySelector('form[data-form="compras-lista"]');
+    f.situacao.value = l.SITUACAO;
+    const r = document.querySelector('form[data-form="compras-resumo"]');
+    f.data_de.value = r.data_de.value; f.data_ate.value = r.data_ate.value;
+    f.requestSubmit();
+  };
+  const filtrarComprador = (l) => {
+    if (!l.COMPRADOR || l.COMPRADOR.startsWith("(")) return;
+    mostrarModo("compras", "lista");
+    const f = document.querySelector('form[data-form="compras-lista"]');
+    f.situacao.value = ""; f.comprador.value = l.COMPRADOR; f.somente_em_aberto.checked = true;
+    const r = document.querySelector('form[data-form="compras-resumo"]');
+    f.data_de.value = r.data_de.value; f.data_ate.value = r.data_ate.value;
+    f.requestSubmit();
+  };
+  caixa.append(tabela("Por situação", d.por_situacao, { links: { SITUACAO: filtrarSituacao } }));
+  caixa.append(tabela("Em aberto por comprador", d.em_aberto_por_comprador, { links: { COMPRADOR: filtrarComprador } }));
+}
+
+function desenharTitulos(caixa, d) {
+  const r = d.resumo || {};
+  caixa.append(cards([
+    ["Valor total", fmtMoeda.format(r.valor_total || 0)],
+    ["Saldo em aberto", fmtMoeda.format(r.saldo_em_aberto || 0)],
+    ["Situações", (r.situacoes || []).join(", "), true],
+  ]));
+  caixa.append(tabela("Parcelas", d.linhas));
+}
+
+let destinoBusca = null; // { tipo, campo } quando a busca foi aberta pela lupa de um filtro
+function desenharCadastros(tipo) {
+  return (caixa, d) => {
+    const usar = (l) => {
+      if (!destinoBusca || destinoBusca.tipo !== tipo) { navigator.clipboard?.writeText(l.CODIGO).catch(() => {}); toast(`Código ${l.CODIGO} copiado.`); return; }
+      const { grupo, campo } = destinoBusca;
+      destinoBusca = null;
+      mostrarAba(grupo); mostrarModo(grupo, "lista");
+      document.querySelector(`form[data-form="${grupo}-lista"]`)[campo].value = l.CODIGO;
+      toast(`${tipo === "cliente" ? "Cliente" : "Fornecedor"} ${l.CODIGO} - ${l.NOME} selecionado.`);
+    };
+    caixa.append(tabela(tipo === "cliente" ? "Clientes" : "Fornecedores", d.linhas, { links: { CODIGO: usar } }));
+    caixa.append(el("div", { class: "count", style: "margin-top:6px;color:var(--fg2);font-size:12px" },
+      destinoBusca ? "Clique no código para usá-lo no filtro." : "Clique no código para copiá-lo."));
+  };
+}
+
+function desenharDiagnostico(caixa, d) {
+  const dl = el("dl", { class: "kv" });
+  for (const k of ["empresa", "nome_empresa", "ambiente", "BANCO", "HORA_SERVIDOR", "ULTIMO_PEDIDO_VENDA", "ULTIMO_PEDIDO_COMPRA"]) {
+    if (d[k] !== undefined) dl.append(el("dt", {}, rotulo(k)), el("dd", {}, formatar(k.toUpperCase(), d[k])));
+  }
+  caixa.append(el("div", { class: "msg" }, dl));
+  const tab = Object.entries(d.tabelas || {}).map(([alias, fisica]) => ({ ALIAS: alias, TABELA_FISICA: fisica,
+    COMPARTILHADA: /^\w{3}(\d{2})0$/.test(fisica) && fisica.slice(3, 5) !== Estado.empresa ? "Sim (" + fisica.slice(3, 5) + ")" : "Não" }));
+  caixa.append(tabela("Mapa de tabelas (SX2)", tab));
+}
+
+/* ---------- Formulários ---------- */
+const FORMS = {
+  "vendas-pedido":       (a) => executar("vendas", "pedido_venda", a, desenharPedidoVenda),
+  "vendas-lista":        (a) => executar("vendas", "listar_pedidos_venda", a, desenharListaVendas),
+  "vendas-resumo":       (a) => executar("vendas", "resumo_carteira_vendas", a, desenharResumoVendas),
+  "compras-pedido":      (a) => executar("compras", "pedido_compra", a, desenharPedidoCompra),
+  "compras-lista":       (a) => executar("compras", "listar_pedidos_compra", a, desenharListaCompras),
+  "compras-resumo":      (a) => executar("compras", "resumo_compras", a, desenharResumoCompras),
+  "financeiro-titulos":  (a) => executar("financeiro", "titulos_pedido_venda", a, desenharTitulos),
+  "cadastros-busca":     (a) => { const { tipo, ...resto } = a; executar("cadastros", tipo === "fornecedor" ? "buscar_fornecedor" : "buscar_cliente", resto, desenharCadastros(tipo)); },
+  "diagnostico":         ()  => executar("diagnostico", "diagnostico", {}, desenharDiagnostico),
+};
+
+document.querySelectorAll("form[data-form]").forEach((f) => f.addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const a = lerForm(f);
+  if (a.data_de && a.data_ate && a.data_de > a.data_ate) { toast("A data inicial é maior que a final."); return; }
+  FORMS[f.dataset.form](a);
+}));
+document.querySelectorAll("#abas button").forEach((b) => b.addEventListener("click", () => mostrarAba(b.dataset.aba)));
+document.querySelectorAll(".modes button").forEach((b) => b.addEventListener("click", () => mostrarModo(b.parentElement.dataset.grupo, b.dataset.modo)));
+document.querySelectorAll("[data-buscar]").forEach((b) => b.addEventListener("click", () => {
+  const tipo = b.dataset.buscar;
+  const grupo = tipo === "cliente" ? "vendas" : "compras";
+  destinoBusca = { tipo, grupo, campo: tipo };
+  mostrarAba("cadastros");
+  const f = document.querySelector('form[data-form="cadastros-busca"]');
+  f.tipo.value = tipo; f.texto.value = ""; f.texto.focus();
+}));
+selEmpresa.addEventListener("change", () => {
+  Estado.empresa = selEmpresa.value;
+  document.querySelectorAll("[data-resultado]").forEach((c) => c.replaceChildren());
+});
+document.getElementById("btn-tela-cheia").addEventListener("click", async () => {
+  try { await Ponte.pedir("ui/request-display-mode", { mode: "fullscreen" }, 5000); } catch (e) { toast("Tela cheia indisponível."); }
+});
+
+/* =====================================================================
+   5. Inicialização: dados da ferramenta abrir_tela_consulta
+   ===================================================================== */
+function configurar(info) {
+  if (info.erro) { document.querySelector("nav").after(el("div", { class: "msg erro" }, info.erro)); return; }
+  Estado.empresas = info.empresas || Estado.empresas;
+  if (Array.isArray(info.setores)) Estado.setores = info.setores;
+  Estado.ambiente = info.ambiente || "";
+  const amb = document.getElementById("amb");
+  if (Estado.ambiente) {
+    amb.textContent = Estado.ambiente;
+    amb.className = "amb " + (/PROD/i.test(Estado.ambiente) ? "prod" : "homolog");
+  }
+  selEmpresa.replaceChildren(el("option", { value: "" }, "— escolha —"), ...Estado.empresas.map((e) => el("option", { value: e.codigo }, `${e.codigo} - ${e.nome}`)));
+  document.querySelectorAll("#abas button").forEach((b) => {
+    const setor = ABA_SETOR[b.dataset.aba];
+    b.classList.toggle("hidden", setor !== null && !Estado.setores.includes(setor));
+  });
+  document.querySelectorAll("[data-buscar]").forEach((b) => b.classList.toggle("hidden", !Estado.setores.includes("cadastros")));
+
+  const ini = info.inicial || {};
+  const emp = ini.empresa && Estado.empresas.some((e) => e.codigo === ini.empresa) ? ini.empresa : (Estado.empresas.length === 1 ? Estado.empresas[0].codigo : "");
+  selEmpresa.value = emp; Estado.empresa = emp;
+  const primeira = [...document.querySelectorAll("#abas button")].find((b) => !b.classList.contains("hidden"));
+  const aba = ini.aba && !document.querySelector(`#abas button[data-aba="${ini.aba}"]`).classList.contains("hidden") ? ini.aba : primeira.dataset.aba;
+  mostrarAba(aba);
+  if (ini.numero && emp) {
+    if (aba === "vendas") abrirPedidoVenda(ini.numero);
+    else if (aba === "compras") abrirPedidoCompra(ini.numero);
+    else if (aba === "financeiro") abrirTitulos(ini.numero);
+  }
+}
+
+mostrarModo("vendas", "pedido");
+mostrarModo("compras", "pedido");
+mostrarAba("vendas");
+
+let configurado = false;
+Ponte.on("ui/notifications/tool-result", (r) => {
+  if (configurado) return;
+  configurado = true;
+  configurar(lerResultado(r));
+});
+Ponte.on("ui/notifications/tool-input", () => {});
+Ponte.on("ui/notifications/tool-input-partial", () => {});
+Ponte.on("ui/notifications/tool-cancelled", () => {});
+
+Ponte.iniciar().then(() => {
+  // Se o resultado da ferramenta não chegar (ex.: tela reaberta), busca as empresas direto
+  setTimeout(async () => {
+    if (configurado) return;
+    try {
+      const info = await Ponte.ferramenta("listar_empresas", {});
+      if (!configurado) { configurado = true; configurar(info); }
+    } catch (e) { if (!configurado) configurar({ erro: e.message }); }
+  }, 2500);
+}).catch((e) => {
+  document.querySelector("nav").after(el("div", { class: "msg erro" },
+    "Esta tela precisa ser aberta pelo Claude (ferramenta abrir_tela_consulta). " + e.message));
+});
+</script>
+</body>
+</html>

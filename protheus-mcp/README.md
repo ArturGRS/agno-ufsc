@@ -6,6 +6,7 @@ e o servidor executa as consultas validadas (pedidos de venda, compra e títulos
 
 | Setor | Ferramenta | Para que serve |
 |---|---|---|
+| geral | `abrir_tela_consulta` | **Tela interativa** no Claude desktop com todas as consultas abaixo |
 | geral | `listar_empresas` | Empresas disponíveis e ambiente (homologação/produção) |
 | geral | `diagnostico` | Conexão, data do último pedido e mapa de tabelas (SX2) |
 | vendas | `pedido_venda` | Tudo sobre um pedido: itens, liberação, NF, situação |
@@ -100,6 +101,24 @@ Crie `.vscode\mcp.json` no projeto:
 ```powershell
 claude mcp add protheus -- C:\protheus-mcp\.venv\Scripts\python.exe C:\protheus-mcp\server.py
 ```
+
+---
+
+## 4.1 Tela de consulta no Claude desktop
+
+O servidor também entrega uma **tela** (MCP App, arquivo `tela_consulta.html`) que o Claude desktop
+abre dentro da conversa. Peça: *"Abra a tela de consulta do Protheus"* (ou *"...na empresa 07, pedido 007514"*).
+
+- Abas **Vendas**, **Compras**, **Financeiro**, **Cadastros** e **Diagnóstico** (só aparecem os setores de `MCP_SETORES`).
+- Vendas e Compras: consulta de um pedido, lista com filtros (situação, cliente/fornecedor, comprador,
+  aprovador, período…) e resumo por situação. Clique no número do pedido para abrir o detalhe e na
+  situação do resumo para listar os itens dela.
+- A lupa ao lado de Cliente/Fornecedor abre a busca de cadastro; clique no código para usá-lo no filtro.
+- Tabelas ordenáveis (clique no título), filtro rápido, total das colunas de valor e **Copiar (Excel)**.
+- **Analisar no chat** manda o resultado para o Claude comentar na conversa.
+
+A tela não acessa o banco: cada botão chama as mesmas ferramentas (mesmo SQL, limites e log).
+Depois de alterar `tela_consulta.html`, reinicie o servidor (ou feche e abra o Claude desktop).
 
 ---
 
@@ -198,6 +217,7 @@ O mesmo endereço atende o bot do Grok (MCP remoto da xAI).
 | `dicionario.py` | Lê o SX2 e descobre a tabela física de cada cadastro por empresa (cache 6 h) |
 | `banco.py` | Conexão ODBC, bloqueio de comandos de escrita, limite e timeout |
 | `config.py` | Leitura do `.env` |
+| `tela_consulta.html` | Tela interativa (MCP App) exibida pelo Claude desktop |
 | `testar_conexao.py` | Teste da instalação |
 
 **Nova ferramenta:** escreva o SQL em `consultas.py` usando `{ALIAS}` para tabelas

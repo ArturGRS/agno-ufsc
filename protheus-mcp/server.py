@@ -23,8 +23,9 @@ import anyio
 import banco
 import consultas as Q
 import dicionario
-from config import CONFIG, NOMES_EMPRESAS
+from config import CONFIG, NOMES_EMPRESAS, PASTA
 
+from mcp.server.apps import Apps, ResourcePermissions
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
@@ -58,9 +59,8 @@ Regras para responder:
 - Para achar o código de um cliente ou fornecedor pelo nome ou CNPJ, use buscar_cliente / buscar_fornecedor.
 - Se a resposta vier com 'truncado': true, avise que há mais registros e sugira filtros.
 - Não invente dados: se a ferramenta não trouxe, diga que não encontrou.
+- Se o usuário pedir a tela, o painel ou quiser consultar por conta própria, use abrir_tela_consulta.
 """.strip()
-
-mcp = MCPServer(name="protheus-alltech", title="Protheus Alltech (consulta)", instructions=INSTRUCOES, version="0.1.0")
 
 
 # --------------------------------------------------------------------------
@@ -141,6 +141,35 @@ async def diagnostico(empresa: str) -> dict[str, Any]:
         return {"empresa": emp, "nome_empresa": NOMES_EMPRESAS.get(emp, emp), **info,
                 "tabelas": {k: v for k, v in tab.items() if k != "EMP"}}
     return await _rodar("diagnostico", {"empresa": empresa}, fn)
+
+
+Aba = Literal["vendas", "compras", "financeiro", "cadastros", "diagnostico"]
+
+
+async def abrir_tela_consulta(empresa: str | None = None, aba: Aba | None = None, numero: str | None = None) -> dict[str, Any]:
+    """Abre a TELA interativa de consulta ao Protheus dentro da conversa: formulários de pedidos de venda e de
+    compra (pedido, lista com filtros, resumo), títulos a receber, busca de clientes/fornecedores e diagnóstico,
+    com tabelas ordenáveis e cópia para o Excel. Use quando o usuário pedir a tela, o painel, ou quiser
+    consultar por conta própria. Os parâmetros são opcionais e só pré-preenchem a tela.
+
+    Args:
+        empresa: código da empresa já selecionada (ex.: '07').
+        aba: aba inicial.
+        numero: número de pedido para abrir direto (aba vendas, compras ou financeiro).
+    """
+    def fn():
+        emp = None
+        if empresa:
+            emp = dicionario.validar_empresa(empresa)
+        setores = [s for s in ("vendas", "compras", "financeiro", "cadastros") if s in CONFIG.setores]
+        return {
+            "mensagem": "Tela de consulta aberta. O usuário faz as consultas na própria tela.",
+            "ambiente": CONFIG.ambiente,
+            "empresas": [{"codigo": e, "nome": NOMES_EMPRESAS.get(e, e)} for e in CONFIG.empresas],
+            "setores": setores,
+            "inicial": {"empresa": emp, "aba": aba, "numero": (numero or "").strip() or None},
+        }
+    return await _rodar("abrir_tela_consulta", {"empresa": empresa, "aba": aba, "numero": numero}, fn)
 
 
 # ==========================================================================
@@ -448,6 +477,23 @@ SETORES = {
     "financeiro": [titulos_pedido_venda],
     "cadastros": [buscar_cliente, buscar_fornecedor],
 }
+
+# Tela interativa (MCP App): o Claude desktop renderiza tela_consulta.html, e a tela chama as ferramentas acima.
+URI_TELA = "ui://protheus/consulta.html"
+apps = Apps()
+apps.tool(resource_uri=URI_TELA, annotations=SO_LEITURA)(abrir_tela_consulta)
+apps.add_html_resource(
+    URI_TELA,
+    (PASTA / "tela_consulta.html").read_text(encoding="utf-8"),
+    name="tela_consulta_protheus",
+    title="Consulta Protheus",
+    description="Tela de consulta de pedidos, títulos e cadastros do Protheus",
+    permissions=ResourcePermissions(clipboard_write={}),
+    prefers_border=True,
+)
+
+mcp = MCPServer(name="protheus-alltech", title="Protheus Alltech (consulta)", instructions=INSTRUCOES,
+                version="0.2.0", extensions=[apps])
 
 for _setor, _ferramentas in SETORES.items():
     if _setor == "geral" or _setor in CONFIG.setores:
